@@ -34,7 +34,13 @@ on:
 jobs:
   deploy:
     uses: aaronjaylev/deploy-workflows/.github/workflows/dreamhost-deploy.yml@main
-    secrets: inherit
+    secrets:
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
 ```
+
+Secrets are passed explicitly by name, so the shared workflow only ever receives these four. This repo stores no secrets itself.
 
 The upload does not delete files on the server.
