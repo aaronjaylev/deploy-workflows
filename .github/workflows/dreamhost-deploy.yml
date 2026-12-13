@@ -12,9 +12,6 @@ on:
       dist-dir:
         type: string
         default: dist
-      public-ga4-id:
-        type: string
-        default: ""
     secrets:
       DEPLOY_SSH_KEY:
         required: false
@@ -60,8 +57,6 @@ jobs:
         run: |
           npm ci
           ${{ inputs.build-command }}
-        env:
-          PUBLIC_GA4_ID: ${{ inputs.public-ga4-id }}
 
       - name: Upload build over SSH
         run: |

@@ -18,7 +18,6 @@ Builds an Astro (or any npm built static) site and uploads the build folder over
 - `node-version` default `22`
 - `build-command` default `npm run build`
 - `dist-dir` default `dist`
-- `public-ga4-id` passed to the build as `PUBLIC_GA4_ID`
 
 ### Caller workflow
 
@@ -36,8 +35,6 @@ jobs:
   deploy:
     uses: aaronjaylev/deploy-workflows/.github/workflows/dreamhost-deploy.yml@main
     secrets: inherit
-    with:
-      public-ga4-id: ${{ vars.PUBLIC_GA4_ID }}
 ```
 
 The upload does not delete files on the server.
