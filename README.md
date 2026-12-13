@@ -1,19 +1,24 @@
 # deploy-workflows
 
-Reusable GitHub Actions workflows for deploying static sites. This repo is public, so it never holds hosts, users, paths or keys. Those live in each site repo's own secrets.
+Reusable GitHub Actions workflows for deploying static sites. This repo is public, so it never holds hosts, users, paths or keys. Those live in each site repo's own variables and secrets.
 
 ## dreamhost-deploy.yml
 
-Builds an Astro (or any npm built static) site and uploads the build folder over SSH with rsync. Works with any host that offers SSH, such as DreamHost or SiteGround. The job fails with a clear error if any required secret is missing.
+Builds an Astro (or any npm built static) site and uploads the build folder over SSH with rsync. Works with any host that offers SSH, such as DreamHost or SiteGround. The job fails with a clear error if any required secret or variable is missing.
 
-### Secrets (set in each site repo)
+### Settings (set in each site repo)
 
-- `DEPLOY_SSH_KEY` private key whose public half is authorized on the server
-- `DEPLOY_HOST` SSH host name
-- `DEPLOY_USER` SSH user
-- `DEPLOY_PATH` web root on the server
+Secret:
 
-### Inputs (all optional)
+- `DEPLOYMENT_SSH_KEY` private key whose public half is authorized on the server
+
+Variables (plain repository variables, passed to the workflow as inputs):
+
+- `DEPLOYMENT_HOST` SSH host name
+- `DEPLOYMENT_USER` SSH user
+- `DEPLOYMENT_PATH` web root on the server
+
+### Optional inputs
 
 - `node-version` default `22`
 - `build-command` default `npm run build`
@@ -34,13 +39,14 @@ on:
 jobs:
   deploy:
     uses: aaronjaylev/deploy-workflows/.github/workflows/dreamhost-deploy.yml@main
+    with:
+      host: ${{ vars.DEPLOYMENT_HOST }}
+      user: ${{ vars.DEPLOYMENT_USER }}
+      path: ${{ vars.DEPLOYMENT_PATH }}
     secrets:
-      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      DEPLOYMENT_SSH_KEY: ${{ secrets.DEPLOYMENT_SSH_KEY }}
 ```
 
-Secrets are passed explicitly by name, so the shared workflow only ever receives these four. This repo stores no secrets itself.
+The key is passed explicitly by name, so the shared workflow only ever receives that one secret. This repo stores no secrets or settings itself.
 
 The upload does not delete files on the server.

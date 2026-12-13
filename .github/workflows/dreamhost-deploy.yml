@@ -3,6 +3,15 @@ name: SSH deploy (Astro static site)
 on:
   workflow_call:
     inputs:
+      host:
+        type: string
+        default: ""
+      user:
+        type: string
+        default: ""
+      path:
+        type: string
+        default: ""
       node-version:
         type: string
         default: "22"
@@ -13,13 +22,7 @@ on:
         type: string
         default: dist
     secrets:
-      DEPLOY_SSH_KEY:
-        required: false
-      DEPLOY_HOST:
-        required: false
-      DEPLOY_USER:
-        required: false
-      DEPLOY_PATH:
+      DEPLOYMENT_SSH_KEY:
         required: false
 
 jobs:
@@ -29,20 +32,20 @@ jobs:
       group: deploy-${{ github.repository }}
       cancel-in-progress: true
     env:
-      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      DEPLOYMENT_SSH_KEY: ${{ secrets.DEPLOYMENT_SSH_KEY }}
+      DEPLOYMENT_HOST: ${{ inputs.host }}
+      DEPLOYMENT_USER: ${{ inputs.user }}
+      DEPLOYMENT_PATH: ${{ inputs.path }}
     steps:
-      - name: Check deploy secrets
+      - name: Check deploy settings
         run: |
           missing=""
-          [ -z "$DEPLOY_SSH_KEY" ] && missing="$missing DEPLOY_SSH_KEY"
-          [ -z "$DEPLOY_HOST" ] && missing="$missing DEPLOY_HOST"
-          [ -z "$DEPLOY_USER" ] && missing="$missing DEPLOY_USER"
-          [ -z "$DEPLOY_PATH" ] && missing="$missing DEPLOY_PATH"
+          [ -z "$DEPLOYMENT_SSH_KEY" ] && missing="$missing secret:DEPLOYMENT_SSH_KEY"
+          [ -z "$DEPLOYMENT_HOST" ] && missing="$missing variable:DEPLOYMENT_HOST"
+          [ -z "$DEPLOYMENT_USER" ] && missing="$missing variable:DEPLOYMENT_USER"
+          [ -z "$DEPLOYMENT_PATH" ] && missing="$missing variable:DEPLOYMENT_PATH"
           if [ -n "$missing" ]; then
-            echo "::error title=Deploy secrets missing::Set these repository secrets, then re-run the workflow:$missing"
+            echo "::error title=Deploy settings missing::Set these in the repository settings, then re-run the workflow:$missing"
             exit 1
           fi
 
@@ -61,8 +64,8 @@ jobs:
       - name: Upload build over SSH
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOYMENT_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          rsync -rltz -e "ssh -i ~/.ssh/deploy_key" "${{ inputs.dist-dir }}/" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
+          ssh-keyscan -H "$DEPLOYMENT_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          rsync -rltz -e "ssh -i ~/.ssh/deploy_key" "${{ inputs.dist-dir }}/" "$DEPLOYMENT_USER@$DEPLOYMENT_HOST:$DEPLOYMENT_PATH/"
           rm -f ~/.ssh/deploy_key
