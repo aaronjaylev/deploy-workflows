@@ -35,7 +35,7 @@ jobs:
       cancel-in-progress: true
     env:
       DEPLOYMENT_SSH_KEY: ${{ secrets.DEPLOYMENT_SSH_KEY }}
-      SSHPASS: ${{ secrets.DEPLOYMENT_PASSWORD }}
+      DEPLOYMENT_PASSWORD: ${{ secrets.DEPLOYMENT_PASSWORD }}
       DEPLOYMENT_HOST: ${{ inputs.host }}
       DEPLOYMENT_USER: ${{ inputs.user }}
       DEPLOYMENT_PATH: ${{ inputs.path }}
@@ -43,7 +43,7 @@ jobs:
       - name: Check deploy settings
         run: |
           missing=""
-          [ -z "$DEPLOYMENT_SSH_KEY" ] && [ -z "$SSHPASS" ] && missing="$missing secret:DEPLOYMENT_SSH_KEY(or DEPLOYMENT_PASSWORD)"
+          [ -z "$DEPLOYMENT_SSH_KEY" ] && [ -z "$DEPLOYMENT_PASSWORD" ] && missing="$missing secret:DEPLOYMENT_SSH_KEY(or DEPLOYMENT_PASSWORD)"
           [ -z "$DEPLOYMENT_HOST" ] && missing="$missing variable:DEPLOYMENT_HOST"
           [ -z "$DEPLOYMENT_USER" ] && missing="$missing variable:DEPLOYMENT_USER"
           [ -z "$DEPLOYMENT_PATH" ] && missing="$missing variable:DEPLOYMENT_PATH"
@@ -70,9 +70,12 @@ jobs:
           install -m 700 -d ~/.ssh
           ssh-keyscan -H "$DEPLOYMENT_HOST" >> ~/.ssh/known_hosts 2>/dev/null
           common="-o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
-          if [ -n "$SSHPASS" ]; then
-            command -v sshpass >/dev/null || sudo apt-get install -y sshpass
-            remote="sshpass -e ssh $common -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1"
+          if [ -n "$DEPLOYMENT_PASSWORD" ]; then
+            # ssh asks this helper for the password. The helper reads it from the environment, so it is never written to disk.
+            printf '#!/bin/sh\nprintf "%%s\\n" "$DEPLOYMENT_PASSWORD"\n' > ~/.ssh/askpass
+            chmod 700 ~/.ssh/askpass
+            export SSH_ASKPASS="$HOME/.ssh/askpass" SSH_ASKPASS_REQUIRE=force
+            remote="ssh $common -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1"
           else
             printf '%s\n' "$DEPLOYMENT_SSH_KEY" > ~/.ssh/deploy_key
             chmod 600 ~/.ssh/deploy_key
@@ -81,8 +84,8 @@ jobs:
           code=0
           timeout 60 $remote -v "$DEPLOYMENT_USER@$DEPLOYMENT_HOST" 'echo login ok' || code=$?
           if [ "$code" != 0 ]; then
-            echo "::error title=SSH login failed::Exit code $code. 5 is a wrong password, 124 is no answer within 60 seconds, 255 is a connection or login error. See the lines above."
+            echo "::error title=SSH login failed::Exit code $code. 124 is no answer within 60 seconds, 255 is a wrong password or key, or a connection error. See the lines above."
             exit 1
           fi
-          rsync -rltz -e "$remote" "${{ inputs.dist-dir }}/" "$DEPLOYMENT_USER@$DEPLOYMENT_HOST:$DEPLOYMENT_PATH/"
-          rm -f ~/.ssh/deploy_key
+          timeout 300 rsync -rltz --timeout=60 --stats -e "$remote" "${{ inputs.dist-dir }}/" "$DEPLOYMENT_USER@$DEPLOYMENT_HOST:$DEPLOYMENT_PATH/"
+          rm -f ~/.ssh/deploy_key ~/.ssh/askpass
