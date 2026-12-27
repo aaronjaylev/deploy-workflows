@@ -1,0 +1,68 @@
+name: FTPS deploy (Astro static site)
+
+on:
+  workflow_call:
+    inputs:
+      server:
+        type: string
+        required: true
+      username:
+        type: string
+        required: true
+      server-dir:
+        type: string
+        default: ./
+      node-version:
+        type: string
+        default: "22"
+      build-command:
+        type: string
+        default: npm run build
+      dist-dir:
+        type: string
+        default: dist
+    secrets:
+      FTP_PASSWORD:
+        required: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-${{ github.repository }}
+      cancel-in-progress: false
+    env:
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+    steps:
+      - name: Check deploy settings
+        run: |
+          if [ -z "$FTP_PASSWORD" ]; then
+            echo "::error title=Deploy settings missing::Add the FTP_PASSWORD secret in the repository settings, then re-run the workflow."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+
+      - name: Build
+        run: |
+          npm ci
+          ${{ inputs.build-command }}
+
+      - name: Upload build over FTPS
+        timeout-minutes: 10
+        # v4.4.0, pinned to the exact commit because this step receives the password
+        uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287
+        with:
+          server: ${{ inputs.server }}
+          username: ${{ inputs.username }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          security: strict
+          local-dir: ${{ inputs.dist-dir }}/
+          server-dir: ${{ inputs.server-dir }}
