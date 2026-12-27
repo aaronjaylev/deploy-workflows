@@ -65,16 +65,24 @@ jobs:
           ${{ inputs.build-command }}
 
       - name: Upload build over SSH
+        timeout-minutes: 10
         run: |
           install -m 700 -d ~/.ssh
           ssh-keyscan -H "$DEPLOYMENT_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          common="-o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
           if [ -n "$SSHPASS" ]; then
             command -v sshpass >/dev/null || sudo apt-get install -y sshpass
-            remote="sshpass -e ssh -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1"
+            remote="sshpass -e ssh $common -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1"
           else
             printf '%s\n' "$DEPLOYMENT_SSH_KEY" > ~/.ssh/deploy_key
             chmod 600 ~/.ssh/deploy_key
-            remote="ssh -i ~/.ssh/deploy_key"
+            remote="ssh $common -o BatchMode=yes -i $HOME/.ssh/deploy_key"
+          fi
+          code=0
+          timeout 60 $remote -v "$DEPLOYMENT_USER@$DEPLOYMENT_HOST" 'echo login ok' || code=$?
+          if [ "$code" != 0 ]; then
+            echo "::error title=SSH login failed::Exit code $code. 5 is a wrong password, 124 is no answer within 60 seconds, 255 is a connection or login error. See the lines above."
+            exit 1
           fi
           rsync -rltz -e "$remote" "${{ inputs.dist-dir }}/" "$DEPLOYMENT_USER@$DEPLOYMENT_HOST:$DEPLOYMENT_PATH/"
           rm -f ~/.ssh/deploy_key
