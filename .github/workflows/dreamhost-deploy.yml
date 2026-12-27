@@ -82,9 +82,13 @@ jobs:
             remote="ssh $common -o BatchMode=yes -i $HOME/.ssh/deploy_key"
           fi
           code=0
-          timeout 60 $remote -v "$DEPLOYMENT_USER@$DEPLOYMENT_HOST" 'echo login ok' || code=$?
+          reply=$(timeout 60 $remote "$DEPLOYMENT_USER@$DEPLOYMENT_HOST" 'echo login ok') || code=$?
           if [ "$code" != 0 ]; then
             echo "::error title=SSH login failed::Exit code $code. 124 is no answer within 60 seconds, 255 is a wrong password or key, or a connection error. See the lines above."
+            exit 1
+          fi
+          if [[ "$reply" != *"login ok"* ]]; then
+            echo "::error title=No shell access::The login works but the server ran no command. The user is probably SFTP only. Turn on Shell (SSH) access for this user in the hosting panel, then run this again."
             exit 1
           fi
           timeout 300 rsync -rltz --timeout=60 --stats -e "$remote" "${{ inputs.dist-dir }}/" "$DEPLOYMENT_USER@$DEPLOYMENT_HOST:$DEPLOYMENT_PATH/"
