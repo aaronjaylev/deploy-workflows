@@ -24,6 +24,8 @@ on:
     secrets:
       DEPLOYMENT_SSH_KEY:
         required: false
+      DEPLOYMENT_PASSWORD:
+        required: false
 
 jobs:
   deploy:
@@ -33,6 +35,7 @@ jobs:
       cancel-in-progress: true
     env:
       DEPLOYMENT_SSH_KEY: ${{ secrets.DEPLOYMENT_SSH_KEY }}
+      SSHPASS: ${{ secrets.DEPLOYMENT_PASSWORD }}
       DEPLOYMENT_HOST: ${{ inputs.host }}
       DEPLOYMENT_USER: ${{ inputs.user }}
       DEPLOYMENT_PATH: ${{ inputs.path }}
@@ -40,7 +43,7 @@ jobs:
       - name: Check deploy settings
         run: |
           missing=""
-          [ -z "$DEPLOYMENT_SSH_KEY" ] && missing="$missing secret:DEPLOYMENT_SSH_KEY"
+          [ -z "$DEPLOYMENT_SSH_KEY" ] && [ -z "$SSHPASS" ] && missing="$missing secret:DEPLOYMENT_SSH_KEY(or DEPLOYMENT_PASSWORD)"
           [ -z "$DEPLOYMENT_HOST" ] && missing="$missing variable:DEPLOYMENT_HOST"
           [ -z "$DEPLOYMENT_USER" ] && missing="$missing variable:DEPLOYMENT_USER"
           [ -z "$DEPLOYMENT_PATH" ] && missing="$missing variable:DEPLOYMENT_PATH"
@@ -64,8 +67,14 @@ jobs:
       - name: Upload build over SSH
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$DEPLOYMENT_SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "$DEPLOYMENT_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          rsync -rltz -e "ssh -i ~/.ssh/deploy_key" "${{ inputs.dist-dir }}/" "$DEPLOYMENT_USER@$DEPLOYMENT_HOST:$DEPLOYMENT_PATH/"
+          if [ -n "$SSHPASS" ]; then
+            command -v sshpass >/dev/null || sudo apt-get install -y sshpass
+            remote="sshpass -e ssh -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1"
+          else
+            printf '%s\n' "$DEPLOYMENT_SSH_KEY" > ~/.ssh/deploy_key
+            chmod 600 ~/.ssh/deploy_key
+            remote="ssh -i ~/.ssh/deploy_key"
+          fi
+          rsync -rltz -e "$remote" "${{ inputs.dist-dir }}/" "$DEPLOYMENT_USER@$DEPLOYMENT_HOST:$DEPLOYMENT_PATH/"
           rm -f ~/.ssh/deploy_key

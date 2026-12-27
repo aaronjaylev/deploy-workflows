@@ -11,6 +11,7 @@ Builds an Astro (or any npm built static) site and uploads the build folder over
 Secret:
 
 - `DEPLOYMENT_SSH_KEY` private key whose public half is authorized on the server
+- `DEPLOYMENT_PASSWORD` optional alternative to the key, the SSH user's password. If set, it is used instead of the key. The caller workflow must pass it under `secrets`
 
 Variables (plain repository variables, passed to the workflow as inputs):
 
