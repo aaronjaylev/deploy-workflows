@@ -1,0 +1,118 @@
+name: Scala deploy (Astro static site over SSH)
+
+# Created by Aaron Lev (aaronjaylev@gmail.com)
+
+on:
+  workflow_call:
+    inputs:
+      host:
+        type: string
+        default: ""
+      user:
+        type: string
+        default: ""
+      path:
+        type: string
+        default: ""
+      port:
+        type: string
+        default: "6543"
+      delete:
+        description: Remove files on the server that are no longer in the build
+        type: boolean
+        default: false
+      node-version:
+        type: string
+        default: "22"
+      build-command:
+        type: string
+        default: npm run build
+      dist-dir:
+        type: string
+        default: dist
+    secrets:
+      DEPLOYMENT_PASSWORD:
+        required: false
+      DEPLOYMENT_SSH_KEY:
+        required: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-${{ github.repository }}
+      cancel-in-progress: false
+    env:
+      DEPLOYMENT_PASSWORD: ${{ secrets.DEPLOYMENT_PASSWORD }}
+      DEPLOYMENT_SSH_KEY: ${{ secrets.DEPLOYMENT_SSH_KEY }}
+      DEPLOYMENT_HOST: ${{ inputs.host }}
+      DEPLOYMENT_USER: ${{ inputs.user }}
+      DEPLOYMENT_PATH: ${{ inputs.path }}
+      DEPLOYMENT_PORT: ${{ inputs.port || '6543' }}
+      DELETE_OLD_FILES: ${{ inputs.delete }}
+    steps:
+      - name: Check deploy settings
+        run: |
+          echo "Scala deploy, created by Aaron Lev (aaronjaylev@gmail.com)"
+          missing=0
+          need() {
+            echo "::error title=Missing $1::$2 Add it under Settings, Secrets and variables, Actions in this repository."
+            missing=1
+          }
+          [ -z "$DEPLOYMENT_PASSWORD$DEPLOYMENT_SSH_KEY" ] && need "secret DEPLOYMENT_PASSWORD" "The SSH password (or set DEPLOYMENT_SSH_KEY instead)."
+          [ -z "$DEPLOYMENT_HOST" ] && need "variable DEPLOYMENT_HOST" "The SSH host name."
+          [ -z "$DEPLOYMENT_USER" ] && need "variable DEPLOYMENT_USER" "The SSH user name."
+          [ -z "$DEPLOYMENT_PATH" ] && need "variable DEPLOYMENT_PATH" "The folder the site is served from."
+          [ "$missing" = 0 ] || exit 1
+          # Deleting is refused for folders that hold more than one site.
+          if [ "$DELETE_OLD_FILES" = true ]; then
+            path="${DEPLOYMENT_PATH%/}"
+            if ! [[ "$path" =~ ^/home/[^/]+/(public_html/)?[^/]+\.[^/]+$ ]] || [[ "$path" == *..* ]]; then
+              echo "::error title=Unsafe delete path::With delete on, DEPLOYMENT_PATH must be one site folder named for its domain, such as /home/user/example.com"
+              exit 1
+            fi
+          fi
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+
+      - name: Build
+        run: |
+          npm ci
+          ${{ inputs.build-command }}
+          test -f "${{ inputs.dist-dir }}/index.html" || { echo "::error title=Empty build::No index.html in the build folder, nothing was uploaded."; exit 1; }
+
+      - name: Upload build over SSH
+        timeout-minutes: 10
+        run: |
+          install -m 700 -d ~/.ssh
+          ssh-keyscan -p "$DEPLOYMENT_PORT" -H "$DEPLOYMENT_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          common="-p $DEPLOYMENT_PORT -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+          if [ -n "$DEPLOYMENT_PASSWORD" ]; then
+            # ssh asks this helper for the password. The helper reads it from the environment, so it is never written to disk.
+            printf '#!/bin/sh\nprintf "%%s\\n" "$DEPLOYMENT_PASSWORD"\n' > ~/.ssh/askpass
+            chmod 700 ~/.ssh/askpass
+            export SSH_ASKPASS="$HOME/.ssh/askpass" SSH_ASKPASS_REQUIRE=force
+            remote="ssh $common -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1"
+          else
+            printf '%s\n' "$DEPLOYMENT_SSH_KEY" > ~/.ssh/deploy_key
+            chmod 600 ~/.ssh/deploy_key
+            remote="ssh $common -o BatchMode=yes -i $HOME/.ssh/deploy_key"
+          fi
+          code=0
+          reply=$(timeout 60 $remote "$DEPLOYMENT_USER@$DEPLOYMENT_HOST" 'echo login ok') || code=$?
+          if [[ "$reply" != *"login ok"* ]]; then
+            echo "::error title=SSH login failed::Exit code $code. Check the password and port, and that the host has turned on shell access for this user."
+            exit 1
+          fi
+          options=(-rltz --timeout=60 --stats)
+          if [ "$DELETE_OLD_FILES" = true ]; then
+            # The P filters keep files the server relies on from being deleted.
+            options+=(--delete-after --filter='P .htaccess' --filter='P .well-known/***' --filter='P cgi-bin/***')
+          fi
+          timeout 300 rsync "${options[@]}" -e "$remote" "${{ inputs.dist-dir }}/" "$DEPLOYMENT_USER@$DEPLOYMENT_HOST:${DEPLOYMENT_PATH%/}/"
+          rm -f ~/.ssh/deploy_key ~/.ssh/askpass

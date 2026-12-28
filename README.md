@@ -51,3 +51,29 @@ jobs:
 The key is passed explicitly by name, so the shared workflow only ever receives that one secret. This repo stores no secrets or settings itself.
 
 The upload does not delete files on the server.
+
+## scala-deploy.yml
+
+For the sites on Scala Hosting. Builds the site and uploads it over SSH with rsync, using a username and password (or a key). The host must have shell access turned on for the user.
+
+Secret: `DEPLOYMENT_PASSWORD`, or `DEPLOYMENT_SSH_KEY`. Variables: `DEPLOYMENT_HOST`, `DEPLOYMENT_USER`, `DEPLOYMENT_PATH`, and optionally `DEPLOYMENT_PORT` (default 6543).
+
+Set the input `delete: true` to remove files that are no longer in the build. It is off by default. `.htaccess`, `.well-known` and `cgi-bin` are kept.
+
+```yaml
+name: Deploy
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    uses: aaronjaylev/deploy-workflows/.github/workflows/scala-deploy.yml@main
+    with:
+      host: ${{ vars.DEPLOYMENT_HOST }}
+      user: ${{ vars.DEPLOYMENT_USER }}
+      path: ${{ vars.DEPLOYMENT_PATH }}
+      port: ${{ vars.DEPLOYMENT_PORT }}
+    secrets:
+      DEPLOYMENT_PASSWORD: ${{ secrets.DEPLOYMENT_PASSWORD }}
+```
